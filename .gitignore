@@ -4,3 +4,5 @@ node_modules/
 .env.local
 .portal-state/
 *.log
+tsconfig.tsbuildinfo
+scripts/out/

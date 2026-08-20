@@ -12,29 +12,34 @@
 export type Candidatos = string[];
 
 export const SEL = {
+  /**
+   * Login Auth0 de Sancor, EN DOS PASOS:
+   *   Paso 1 (/u/login/identifier): usuario -> "Continuar"
+   *   Paso 2 (/u/login/password):   clave   -> "Continuar"
+   * OJO: la pantalla 1 tiene un input password OCULTO (class="hide") y un boton
+   * submit OCULTO (aria-hidden). Los selectores apuntan al real, no al señuelo.
+   */
   login: {
-    usuario: [
-      'input[name="username"]',
-      'input[name="usuario"]',
-      'input[id*="user" i]',
-      'input[type="text"]',
+    // Paso 1
+    usuarioInput: ['input#username', 'input[name="username"]'] as Candidatos,
+    usuarioSubmit: [
+      'button._button-login-id',
+      'button[name="action"]:not([aria-hidden="true"])',
     ] as Candidatos,
-    password: [
-      'input[name="password"]',
-      'input[name="clave"]',
-      'input[type="password"]',
+    // Paso 2 (el :not(.hide) descarta el password señuelo de la pantalla 1)
+    passwordInput: ['input#password', 'input[name="password"]:not(.hide)'] as Candidatos,
+    passwordSubmit: [
+      'button[name="action"]:not([aria-hidden="true"])',
+      'button._button-login-id',
+      'button[type="submit"]:not([aria-hidden="true"])',
     ] as Candidatos,
-    submit: [
-      'button[type="submit"]',
-      'input[type="submit"]',
-      'button:has-text("Ingresar")',
-      'button:has-text("Iniciar")',
-    ] as Candidatos,
-    /** Presencia de alguno = login fallido. */
+    /** Presencia de alguno = credenciales rechazadas. */
     error: [
-      '.alert-danger',
+      '[id^="error-element"]',
+      'span.ulp-input-error-message',
       '[role="alert"]',
-      'text=/usuario o contrase.a (incorrect|invalid)/i',
+      'text=/contrase.a (incorrect|inv.lid)/i',
+      'text=/no coinciden/i',
     ] as Candidatos,
   },
 
@@ -52,104 +57,30 @@ export const SEL = {
   ] as Candidatos,
 
   navegacion: {
-    /** Link del menu lateral: "Siniestros" -> "Ingresar siniestros". */
+    /** URL directa del form "Nueva denuncia" (la del "Ingresar siniestros"). */
+    urlNuevaDenuncia: '/NewLossSearch',
+    /** Link del menu lateral, por si la URL directa falla. */
     menuSiniestros: [
+      'a[href="/NewLossSearch"]',
       'a:has-text("Ingresar siniestros")',
-      'text="Ingresar siniestros"',
-      'a[href*="siniestro" i]',
-    ] as Candidatos,
-  },
-
-  busqueda: {
-    /** Combo "Empresa" (viene preseleccionado con Sancor Cooperativa). */
-    empresa: [
-      'select[name*="empresa" i]',
-      '[aria-label*="Empresa" i]',
-      '#empresa',
-    ] as Candidatos,
-    /** Combo "Busqueda por" -> hay que elegir "Nro. de referencia". */
-    buscarPor: [
-      'select[name*="busqueda" i]',
-      'select[name*="tipoBusqueda" i]',
-      '[aria-label*="B.squeda por" i]',
-    ] as Candidatos,
-    buscarPorValor: 'Nro. de referencia',
-    /** Input "Numero". */
-    numero: [
-      'input[name*="numero" i]',
-      'input[id*="numero" i]',
-      '[aria-label*="N.mero" i]',
-    ] as Candidatos,
-    submit: [
-      'button:has-text("Buscar")',
-      'input[value="Buscar"]',
-      'button[type="submit"]',
-    ] as Candidatos,
-    /** Aparece cuando la referencia no existe. */
-    sinResultados: [
-      'text=/no se (encontr|hallar)/i',
-      'text=/sin resultados/i',
-      '.no-results',
-    ] as Candidatos,
-    /** Aparece cuando la busqueda trajo la poliza. */
-    resultado: [
-      'table tbody tr',
-      '[class*="resultado" i]',
-      'text=/Datos de la p.liza/i',
     ] as Candidatos,
   },
 
   /**
-   * Extraccion label -> campo de nuestro modelo.
-   * La clave es el texto de la etiqueta en el portal (case/acento-insensible,
-   * match parcial). El valor es la ruta en DatosPoliza.
+   * Form "Nueva denuncia de siniestro" (/NewLossSearch).
+   * "Busqueda por" es un widget SELECT2 (jQuery). El campo de patente
+   * (#plateInput) solo aparece DESPUES de elegir "Patente".
    */
-  mapaCampos: {
-    'empresa': 'empresa',
-    'poliza': 'nroPoliza',
-    'nro. de poliza': 'nroPoliza',
-    'ramo': 'ramo',
-    'vigencia desde': 'vigenciaDesde',
-    'vigencia hasta': 'vigenciaHasta',
-    'estado': 'estado',
-    'asegurado': 'asegurado.nombre',
-    'titular': 'asegurado.nombre',
-    'documento': 'asegurado.documento',
-    'dni': 'asegurado.documento',
-    'cuit': 'asegurado.cuit',
-    'domicilio': 'asegurado.domicilio',
-    'direccion': 'asegurado.domicilio',
-    'localidad': 'asegurado.localidad',
-    'provincia': 'asegurado.provincia',
-    'telefono': 'asegurado.telefono',
-    'celular': 'asegurado.telefono',
-    'email': 'asegurado.email',
-    'correo': 'asegurado.email',
-  } as Record<string, string>,
-
-  mapaItems: {
-    'descripcion': 'descripcion',
-    'detalle': 'descripcion',
-    'marca': 'marca',
-    'modelo': 'modelo',
-    'anio': 'anio',
-    'ano': 'anio',
-    'patente': 'patente',
-    'dominio': 'patente',
-    'chasis': 'chasis',
-    'motor': 'motor',
-    'cobertura': 'cobertura',
-    'suma asegurada': 'suma',
-  } as Record<string, string>,
+  busqueda: {
+    /** Combo "Busqueda por" (el <select> nativo detras del select2). */
+    buscarPorSelect: 'select#searchByAutoComplete',
+    /** Contenedor visible del select2 de "Busqueda por" (para abrirlo). */
+    buscarPorContainer: '#select2-searchByAutoComplete-container',
+    /** Opciones renderizadas del select2 abierto. */
+    opcionSelect2: 'li.select2-results__option',
+    /** Texto de la opcion "Patente" en el combo "Busqueda por". */
+    patenteValor: /^patente$/i,
+    /** Input que aparece al elegir "Patente". */
+    patente: ['input#plateInput', 'input[name="plateInput"]'] as Candidatos,
+  },
 } as const;
-
-/** Normaliza texto para comparar labels: minusculas, sin acentos, sin ":" ni espacios extra. */
-export function normLabel(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[:*]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}

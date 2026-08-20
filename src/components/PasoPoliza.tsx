@@ -1,99 +1,63 @@
 'use client';
 
-import type { DatosPoliza } from '@/lib/portal/types';
-
-function Fila({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
-  return (
-    <tr>
-      <th>{etiqueta}</th>
-      <td>{valor ?? <span style={{ color: '#98a2b8' }}>—</span>}</td>
-    </tr>
-  );
-}
+import type { BusquedaPatente, TablaSimple } from '@/lib/portal/types';
+import TablaCertificados from './TablaCertificados';
 
 export default function PasoPoliza({
-  datos,
+  busqueda,
+  seleccion,
+  onSeleccionar,
   onVolver,
   onSeguir,
 }: {
-  datos: DatosPoliza;
+  busqueda: BusquedaPatente;
+  seleccion: number | null;
+  onSeleccionar: (indice: number) => void;
   onVolver: () => void;
   onSeguir: () => void;
 }) {
-  const a = datos.asegurado;
-  const sinMapear = Object.keys(datos.crudo).length;
-  const vigencia = [datos.vigenciaDesde, datos.vigenciaHasta].filter(Boolean).join(' — ');
-  const zona = [a.localidad, a.provincia].filter(Boolean).join(', ');
+  const tabla: TablaSimple = { headers: busqueda.columnas, filas: busqueda.polizas };
+
+  const filaElegida = seleccion != null ? busqueda.polizas[seleccion] : null;
+  const resumenElegido = filaElegida
+    ? busqueda.columnas
+        .map((h, i) => ({ h, v: filaElegida[i] }))
+        .filter((x) => /referencia|estado|producto|cobertura|unidad/i.test(x.h) && x.v)
+        .map((x) => x.v)
+        .join(' · ')
+    : null;
+
+  const subtitulo =
+    busqueda.polizas.length === 1
+      ? 'El portal encontró una póliza para este vehículo. Marcala para continuar.'
+      : `El portal encontró ${busqueda.polizas.length} pólizas para este vehículo. Marcá la que corresponde al siniestro.`;
 
   return (
     <>
-      <div className="tarjeta">
-        <h2>Datos de la póliza</h2>
-        <p className="sub">Traídos del portal para la referencia {datos.nroReferencia}.</p>
-        <table className="datos">
-          <tbody>
-            <Fila etiqueta="Empresa" valor={datos.empresa ?? 'Sancor Cooperativa de Seguros Ltda.'} />
-            <Fila etiqueta="Nro. de póliza" valor={datos.nroPoliza} />
-            <Fila etiqueta="Ramo" valor={datos.ramo} />
-            <Fila etiqueta="Vigencia" valor={vigencia || null} />
-            <Fila etiqueta="Estado" valor={datos.estado} />
-          </tbody>
-        </table>
-      </div>
+      <TablaCertificados
+        tabla={tabla}
+        titulo={`Pólizas del vehículo ${busqueda.patente}`}
+        subtitulo={subtitulo}
+        seleccion={seleccion}
+        onSeleccion={onSeleccionar}
+      />
 
-      <div className="tarjeta">
-        <h2>Asegurado</h2>
-        <table className="datos">
-          <tbody>
-            <Fila etiqueta="Nombre" valor={a.nombre} />
-            <Fila etiqueta="Documento" valor={a.documento} />
-            <Fila etiqueta="CUIT" valor={a.cuit} />
-            <Fila etiqueta="Domicilio" valor={a.domicilio} />
-            <Fila etiqueta="Localidad" valor={zona || null} />
-            <Fila etiqueta="Teléfono" valor={a.telefono} />
-            <Fila etiqueta="Email" valor={a.email} />
-          </tbody>
-        </table>
-      </div>
-
-      {datos.items.length > 0 && (
-        <div className="tarjeta">
-          <h2>Bienes cubiertos</h2>
-          <table className="datos">
-            <thead>
-              <tr>
-                <th>Descripción</th>
-                <th>Identificación</th>
-                <th>Cobertura</th>
-              </tr>
-            </thead>
-            <tbody>
-              {datos.items.map((it, i) => (
-                <tr key={i}>
-                  <td>
-                    {[it.marca, it.modelo, it.anio].filter(Boolean).join(' ') || it.descripcion || '—'}
-                  </td>
-                  <td>{it.patente ?? it.chasis ?? '—'}</td>
-                  <td>{it.cobertura ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {resumenElegido && (
+        <div className="aviso info">
+          <strong>Póliza seleccionada:</strong> {resumenElegido}
         </div>
-      )}
-
-      {sinMapear > 0 && (
-        <details className="crudo">
-          <summary>Ver los {sinMapear} campos crudos que devolvió el portal</summary>
-          <pre>{JSON.stringify(datos.crudo, null, 2)}</pre>
-        </details>
       )}
 
       <div className="acciones">
         <button className="secundario" onClick={onVolver}>
           Volver
         </button>
-        <button className="primario" onClick={onSeguir}>
+        <button
+          className="primario"
+          onClick={onSeguir}
+          disabled={seleccion == null}
+          title={seleccion == null ? 'Elegí una póliza' : undefined}
+        >
           Continuar
         </button>
       </div>

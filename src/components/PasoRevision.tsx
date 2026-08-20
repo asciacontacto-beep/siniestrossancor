@@ -1,7 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import type { DatosPoliza } from '@/lib/portal/types';
+import type { BusquedaPatente } from '@/lib/portal/types';
 import type { DatosSiniestro } from './PasoSiniestro';
 
 function Fila({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
@@ -14,55 +13,50 @@ function Fila({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
 }
 
 export default function PasoRevision({
+  busqueda,
   poliza,
   siniestro,
   onVolver,
+  onEmpezarDeNuevo,
 }: {
-  poliza: DatosPoliza;
+  busqueda: BusquedaPatente;
+  poliza: number;
   siniestro: DatosSiniestro;
   onVolver: () => void;
+  onEmpezarDeNuevo: () => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
+  // La poliza elegida como "columna del portal -> valor".
+  const fila = busqueda.polizas[poliza] ?? [];
+  const detallePoliza = busqueda.columnas
+    .map((h, i) => ({ h, v: fila[i] }))
+    .filter((x) => x.v);
 
-  const marcas = [
-    siniestro.hayTerceros ? 'terceros' : null,
-    siniestro.hayLesionados ? 'lesionados' : null,
-    siniestro.intervinoPolicia ? 'intervino policía' : null,
-  ].filter(Boolean) as string[];
-
-  async function enviar() {
-    // Confirmación explícita: esto carga la denuncia en el portal de Sancor y no
-    // se puede deshacer desde acá.
-    const seguro = window.confirm(
-      'Se va a cargar la denuncia en el portal de Sancor. Esta acción no se puede deshacer. ¿Confirmás?',
-    );
-    if (!seguro) return;
-
-    setError(null);
-    setEnviando(true);
-    try {
-      const r = await fetch('/api/siniestro/denunciar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nroReferencia: poliza.nroReferencia, siniestro }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error ?? 'No se pudo enviar la denuncia');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error inesperado');
-    } finally {
-      setEnviando(false);
-    }
-  }
+  const fechaHora = [siniestro.fecha, siniestro.hora].filter(Boolean).join(' ');
+  const tipoSiniestro = [siniestro.tipo, siniestro.subtipo].filter(Boolean).join(' · ');
+  const lugar = [siniestro.calle, siniestro.numero, siniestro.localidad, siniestro.pais]
+    .filter(Boolean)
+    .join(', ');
+  const denunciante = siniestro.denuncianteDifiere
+    ? [siniestro.rolDenunciante, siniestro.denunciante, siniestro.telDenunciante, siniestro.emailDenunciante]
+        .filter(Boolean)
+        .join(' · ')
+    : 'El asegurado';
 
   function descargar() {
-    const contenido = JSON.stringify({ poliza, siniestro }, null, 2);
+    const contenido = JSON.stringify(
+      {
+        patente: busqueda.patente,
+        polizaSeleccionada: detallePoliza,
+        siniestro,
+      },
+      null,
+      2,
+    );
     const blob = new Blob([contenido], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `denuncia-${poliza.nroReferencia}.json`;
+    a.download = `denuncia-${busqueda.patente}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -71,48 +65,37 @@ export default function PasoRevision({
     <>
       <div className="tarjeta">
         <h2>Revisión</h2>
-        <p className="sub">Verificá los datos antes de cerrar la denuncia.</p>
-
-        {error && <div className="aviso error">{error}</div>}
+        <p className="sub">Verificá los datos de la denuncia.</p>
 
         <table className="datos">
           <tbody>
-            <Fila etiqueta="Referencia" valor={poliza.nroReferencia} />
-            <Fila etiqueta="Póliza" valor={poliza.nroPoliza} />
-            <Fila etiqueta="Asegurado" valor={poliza.asegurado.nombre} />
-            <Fila etiqueta="Tipo de siniestro" valor={siniestro.tipo} />
-            <Fila
-              etiqueta="Fecha y hora"
-              valor={[siniestro.fecha, siniestro.hora].filter(Boolean).join(' ')}
-            />
-            <Fila
-              etiqueta="Lugar"
-              valor={[siniestro.lugar, siniestro.localidad, siniestro.provincia]
-                .filter(Boolean)
-                .join(', ')}
-            />
+            <Fila etiqueta="Patente" valor={busqueda.patente} />
+            {detallePoliza.map(({ h, v }) => (
+              <Fila key={h} etiqueta={h} valor={v} />
+            ))}
+            <Fila etiqueta="Fecha y hora del siniestro" valor={fechaHora} />
+            <Fila etiqueta="Tipo de siniestro" valor={tipoSiniestro} />
+            <Fila etiqueta="Lugar" valor={lugar} />
+            <Fila etiqueta="Denunciante" valor={denunciante} />
             <Fila etiqueta="Descripción" valor={siniestro.descripcion} />
-            <Fila etiqueta="Denunciante" valor={siniestro.denunciante} />
-            <Fila etiqueta="Contacto" valor={siniestro.telefonoContacto} />
-            <Fila etiqueta="Observaciones" valor={marcas.join(', ')} />
           </tbody>
         </table>
       </div>
 
       <div className="aviso info">
-        La carga automática en el portal está en desarrollo (fase 2). Por ahora podés descargar la
-        denuncia y cargarla a mano en el portal.
+        Esta pantalla <strong>no carga nada en el portal de Sancor</strong>. Podés descargar la
+        denuncia como archivo y cargarla vos a mano cuando quieras.
       </div>
 
       <div className="acciones">
         <button className="secundario" onClick={onVolver}>
           Volver
         </button>
-        <button className="secundario" onClick={descargar}>
-          Descargar denuncia
+        <button className="secundario" onClick={onEmpezarDeNuevo}>
+          Empezar otra
         </button>
-        <button className="primario" onClick={enviar} disabled={enviando}>
-          {enviando ? 'Enviando al portal…' : 'Enviar al portal'}
+        <button className="primario" onClick={descargar}>
+          Descargar denuncia
         </button>
       </div>
     </>

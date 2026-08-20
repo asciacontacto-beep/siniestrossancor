@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requerirSesion } from '@/lib/auth';
-import { buscarPorReferencia } from '@/lib/portal/scrape';
+import { buscarPorPatente } from '@/lib/portal/scrape';
 import { PortalError } from '@/lib/portal/types';
 
 export const runtime = 'nodejs';
@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 const Body = z.object({
-  nroReferencia: z.string().trim().min(1).max(40).regex(/^[\w.\-\/]+$/, 'Referencia invalida'),
+  // Patente: letras y numeros (formatos ABC123 y AB123CD). Sin espacios.
+  patente: z.string().trim().min(5).max(10).regex(/^[A-Za-z0-9]+$/, 'Patente invalida'),
 });
 
 export async function POST(req: Request) {
@@ -22,11 +23,11 @@ export async function POST(req: Request) {
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Nro. de referencia invalido' }, { status: 400 });
+    return NextResponse.json({ error: 'Patente invalida' }, { status: 400 });
   }
 
   try {
-    const datos = await buscarPorReferencia(parsed.data.nroReferencia);
+    const datos = await buscarPorPatente(parsed.data.patente);
     return NextResponse.json({ ok: true, datos });
   } catch (e) {
     if (e instanceof PortalError) {

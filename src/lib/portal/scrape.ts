@@ -1,173 +1,201 @@
 import type { Page } from 'playwright';
-import { SEL, normLabel } from './selectors';
+import { SEL } from './selectors';
 import { hayAlguno, paginaLogueada, primero, TIMEOUT } from './session';
 import { enFila } from './queue';
-import { cosechar, type Cosecha } from './extraer';
-import { PortalError, type DatosPoliza, type ItemPoliza } from './types';
+import { PortalError, type BusquedaPatente } from './types';
 
-/** Navega desde donde este hasta el formulario "Nueva denuncia de siniestro". */
+/** Navega directo al form "Nueva denuncia de siniestro" (/NewLossSearch). */
 async function irABusqueda(page: Page): Promise<void> {
-  // Si ya estamos en el formulario, no navegamos de nuevo.
-  if (await primero(page, SEL.busqueda.numero, 1500)) return;
+  const base = process.env.SANCOR_URL ?? page.url();
+  const destino = new URL(SEL.navegacion.urlNuevaDenuncia, base).href;
 
-  const link = await primero(page, SEL.navegacion.menuSiniestros, 10000);
-  if (!link) {
-    throw new PortalError('error', 'No se encontro el link "Ingresar siniestros" en el portal');
-  }
-  await page.locator(link).first().click();
-  await page.waitForLoadState('networkidle').catch(() => {});
+  // Siempre navegamos fresco: asi el form arranca limpio en cada busqueda y no
+  // arrastramos estado de una consulta anterior (importante con sesion persistente).
+  // "load" (no "networkidle"): esperamos a que carguen los scripts (asi select2 se
+  // inicializa antes de que intentemos usarlo); networkidle se cuelga porque la SPA
+  // sondea seguido.
+  await page.goto(destino, { waitUntil: 'load' }).catch(() => {});
 
-  if (!(await primero(page, SEL.busqueda.numero, TIMEOUT))) {
-    throw new PortalError('error', 'Se navego a Siniestros pero no aparecio el formulario de busqueda');
-  }
-}
-
-/** Deja el combo "Busqueda por" en "Nro. de referencia". */
-async function elegirBusquedaPorReferencia(page: Page): Promise<void> {
-  const sel = await primero(page, SEL.busqueda.buscarPor, 5000);
-  if (!sel) return; // Si no hay combo, asumimos que ya viene por referencia.
-
-  const loc = page.locator(sel).first();
-  const tag = await loc.evaluate((el) => el.tagName.toLowerCase());
-
-  if (tag === 'select') {
-    await loc.selectOption({ label: SEL.busqueda.buscarPorValor }).catch(async () => {
-      // Algunos portales cambian el texto exacto; probamos match parcial.
-      const opciones = await loc.locator('option').allTextContents();
-      const match = opciones.find((o) => normLabel(o).includes('referencia'));
-      if (!match) {
-        throw new PortalError('error', `El combo "Busqueda por" no tiene opcion de referencia. Opciones: ${opciones.join(' | ')}`);
-      }
-      await loc.selectOption({ label: match });
-    });
-    return;
-  }
-
-  // Combo custom (div con listbox): abrir y clickear la opcion.
-  await loc.click();
-  const opcion = page.getByText(/nro\.?\s*de\s*referencia/i).first();
-  await opcion.click({ timeout: 8000 });
-}
-
-/** Convierte la cosecha cruda en nuestro modelo tipado. */
-function mapear(nroReferencia: string, c: Cosecha): DatosPoliza {
-  const datos: DatosPoliza = {
-    nroReferencia,
-    empresa: null,
-    nroPoliza: null,
-    ramo: null,
-    vigenciaDesde: null,
-    vigenciaHasta: null,
-    estado: null,
-    asegurado: {
-      nombre: null,
-      documento: null,
-      cuit: null,
-      domicilio: null,
-      localidad: null,
-      provincia: null,
-      telefono: null,
-      email: null,
-    },
-    items: [],
-    crudo: {},
-  };
-
-  const asignar = (ruta: string, valor: string) => {
-    const [a, b] = ruta.split('.');
-    if (b) {
-      const grupo = (datos as unknown as Record<string, Record<string, string | null>>)[a];
-      if (grupo && grupo[b] == null) grupo[b] = valor;
-    } else {
-      const raiz = datos as unknown as Record<string, unknown>;
-      if (raiz[a] == null) raiz[a] = valor;
+  if (!(await primero(page, [SEL.busqueda.buscarPorSelect], TIMEOUT))) {
+    // Fallback: clickear el link del menu.
+    const link = await primero(page, SEL.navegacion.menuSiniestros, 8000);
+    if (link) {
+      await page.locator(link).first().click();
+      await page.waitForLoadState('networkidle').catch(() => {});
     }
-  };
-
-  for (const { etiqueta, valor } of c.pares) {
-    const norm = normLabel(etiqueta);
-    datos.crudo[etiqueta] = valor;
-
-    // Match exacto primero, despues por inclusion (etiqueta mas larga gana).
-    const ruta =
-      SEL.mapaCampos[norm] ??
-      Object.entries(SEL.mapaCampos)
-        .filter(([k]) => norm.includes(k))
-        .sort((x, y) => y[0].length - x[0].length)[0]?.[1];
-
-    if (ruta) asignar(ruta, valor);
   }
-
-  // La tabla con mas columnas mapeables es la de bienes/riesgos.
-  const puntaje = (t: Cosecha['tablas'][number]) =>
-    t.encabezados.filter((h) => {
-      const n = normLabel(h);
-      return Object.keys(SEL.mapaItems).some((k) => n.includes(k));
-    }).length;
-
-  const mejor = [...c.tablas].sort((a, b) => puntaje(b) - puntaje(a))[0];
-  if (mejor && puntaje(mejor) > 0) {
-    datos.items = mejor.filas.map((fila) => {
-      const item: ItemPoliza = {
-        descripcion: null, marca: null, modelo: null, anio: null,
-        patente: null, chasis: null, motor: null, cobertura: null,
-        suma: null, crudo: {},
-      };
-      mejor.encabezados.forEach((h, i) => {
-        const v = fila[i];
-        if (!v) return;
-        item.crudo[h] = v;
-        const n = normLabel(h);
-        const campo =
-          SEL.mapaItems[n] ??
-          Object.entries(SEL.mapaItems)
-            .filter(([k]) => n.includes(k))
-            .sort((x, y) => y[0].length - x[0].length)[0]?.[1];
-        if (campo) (item as unknown as Record<string, string>)[campo] = v;
-      });
-      return item;
-    });
+  if (!(await primero(page, [SEL.busqueda.buscarPorSelect], TIMEOUT))) {
+    throw new PortalError('error', 'No se pudo abrir el formulario "Nueva denuncia de siniestro"');
   }
-
-  return datos;
 }
 
 /**
- * Busca una poliza por Nro. de referencia en el portal y devuelve los datos.
+ * Deja "Busqueda por" en la opcion pedida abriendo el select2 y clickeando la
+ * opcion (setear el value no dispara los handlers de select2). Espera y devuelve
+ * el selector del campo que quedo visible.
+ */
+async function elegirBusquedaPor(
+  page: Page,
+  etiqueta: RegExp,
+  campos: readonly string[],
+): Promise<string> {
+  // Esperar a que select2 termine de inicializar el combo (le agrega la clase
+  // "select2-hidden-accessible" al <select> nativo). Sin esto, el primer click al
+  // dropdown no dispara nada y se pierden ~5s reintentando.
+  await page
+    .locator(`${SEL.busqueda.buscarPorSelect}.select2-hidden-accessible`)
+    .waitFor({ state: 'attached', timeout: 15000 })
+    .catch(() => {});
+
+  const contenedor = page.locator(SEL.busqueda.buscarPorContainer).first();
+  await contenedor.waitFor({ state: 'visible', timeout: TIMEOUT }).catch(() => {});
+  const opcion = page.locator(SEL.busqueda.opcionSelect2, { hasText: etiqueta }).first();
+
+  let ultimasOpciones = '';
+  for (let intento = 0; intento < 5; intento++) {
+    await contenedor.click().catch(() => {});
+    await opcion.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
+    if (await opcion.count()) break;
+    ultimasOpciones = (await page.locator(SEL.busqueda.opcionSelect2).allTextContents()).join(' | ');
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(300);
+  }
+
+  if (!(await opcion.count())) {
+    throw new PortalError(
+      'error',
+      `El combo "Busqueda por" no cargo la opcion buscada. Opciones vistas: ${ultimasOpciones || '(ninguna)'}`,
+    );
+  }
+  await opcion.click();
+
+  const selCampo = await primero(page, campos as string[], 10000);
+  if (!selCampo) {
+    throw new PortalError('error', 'Se eligio el tipo de busqueda pero no aparecio el campo para escribir');
+  }
+  return selCampo;
+}
+
+type TablaLeida = { headers: string[]; filas: string[][] } | null;
+
+/**
+ * Lee la tabla de resultados (encabezado con "referencia" y "estado"), recorriendo
+ * TODAS las paginas. Descarta la columna del checkbox. Dedup por contenido de fila.
+ */
+async function leerResultados(page: Page): Promise<TablaLeida> {
+  let headers: string[] | null = null;
+  const filas: string[][] = [];
+  const vistas = new Set<string>();
+
+  for (let pagina = 0; pagina < 25; pagina++) {
+    const data = await page.evaluate(() => {
+      const limpiar = (s: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
+      for (const t of Array.from(document.querySelectorAll('table'))) {
+        const headRow = t.querySelector('thead tr') ?? t.querySelector('tr');
+        const hs = Array.from(headRow?.querySelectorAll('th, td') ?? []).map((c) =>
+          limpiar(c.textContent),
+        );
+        const n = hs.map((h) => h.toLowerCase());
+        if (n.some((h) => h.includes('referencia')) && n.some((h) => h.includes('estado'))) {
+          const cuerpo = t.querySelector('tbody')
+            ? Array.from(t.querySelectorAll('tbody tr'))
+            : Array.from(t.querySelectorAll('tr')).slice(1);
+          const rows = cuerpo
+            .map((tr) => Array.from(tr.querySelectorAll('td, th')).map((c) => limpiar(c.textContent)))
+            .filter((r) => r.some((x) => x) && !/ning.n dato/i.test(r.join(' ')));
+          const sinCheck = hs[0] === '' ? 1 : 0;
+          return { headers: hs.slice(sinCheck), rows: rows.map((f) => f.slice(sinCheck)) };
+        }
+      }
+      return null;
+    });
+
+    if (!data) break;
+    headers ??= data.headers;
+    let nuevas = 0;
+    for (const f of data.rows) {
+      const k = f.join('');
+      if (!vistas.has(k)) {
+        vistas.add(k);
+        filas.push(f);
+        nuevas++;
+      }
+    }
+    if (pagina > 0 && nuevas === 0) break;
+
+    // Avanzar de pagina (generico: cualquier control de "siguiente" habilitado).
+    const avanzo = await page.evaluate(() => {
+      const visible = (el: Element) => (el as HTMLElement).offsetParent !== null;
+      const cand = [...document.querySelectorAll('a, button, li')].find((e) => {
+        const t = (e.textContent || '').trim();
+        const meta = (e.className || '') + ' ' + (e.getAttribute('aria-label') || '');
+        const esNext = t === '›' || t === '>' || /siguiente|next|\bpage-next\b/i.test(meta);
+        const deshab =
+          e.classList.contains('disabled') ||
+          e.getAttribute('aria-disabled') === 'true' ||
+          (e as HTMLButtonElement).disabled;
+        return esNext && visible(e) && !deshab;
+      });
+      if (!cand) return false;
+      (cand as HTMLElement).click();
+      return true;
+    });
+    if (!avanzo) break;
+    await page.waitForTimeout(700);
+  }
+
+  if (!headers || !filas.length) return null;
+  return { headers, filas };
+}
+
+/**
+ * Busca por PATENTE. Devuelve todas las polizas donde aparece ese vehiculo
+ * (columnas exactas del portal). SOLO LECTURA: no selecciona ni confirma nada.
  * Serializado: solo un scrape a la vez (una sola sesion de portal).
  */
-export function buscarPorReferencia(nroReferencia: string): Promise<DatosPoliza> {
+export function buscarPorPatente(patente: string): Promise<BusquedaPatente> {
+  const pat = patente.trim().toUpperCase();
   return enFila(async () => {
     const page = await paginaLogueada();
     await irABusqueda(page);
-    await elegirBusquedaPorReferencia(page);
 
-    const selNumero = await primero(page, SEL.busqueda.numero, 10000);
-    if (!selNumero) throw new PortalError('error', 'No se encontro el campo "Numero"');
-    await page.locator(selNumero).first().fill(nroReferencia);
+    // Elegir "Patente" y escribir la patente.
+    const selCampo = await elegirBusquedaPor(page, SEL.busqueda.patenteValor, SEL.busqueda.patente);
+    const campo = page.locator(selCampo).first();
+    await campo.click();
+    await campo.fill('');
+    // Tecleo caracter por caracter: la app habilita "Buscar" al escuchar el teclado.
+    await campo.pressSequentially(pat, { delay: 40 });
 
-    const selBuscar = await primero(page, SEL.busqueda.submit, 10000);
-    if (!selBuscar) throw new PortalError('error', 'No se encontro el boton "Buscar"');
-    await page.locator(selBuscar).first().click();
+    // El boton "Buscar" real es el visible; getByRole descarta los ocultos.
+    const buscar = page.getByRole('button', { name: /^buscar$/i }).last();
+    await buscar.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    await page
+      .waitForFunction(
+        () =>
+          [...document.querySelectorAll('button')].some(
+            (b) => /^buscar$/i.test((b.textContent || '').trim()) && !(b as HTMLButtonElement).disabled && b.offsetParent !== null,
+          ),
+        { timeout: 10000 },
+      )
+      .catch(() => {});
+    await buscar.click();
 
-    // Esperamos a que aparezca resultado O el cartel de "sin resultados".
-    await Promise.race([
-      primero(page, SEL.busqueda.resultado, TIMEOUT),
-      primero(page, SEL.busqueda.sinResultados, TIMEOUT),
-    ]);
-    await page.waitForLoadState('networkidle').catch(() => {});
+    // Exito = aparece una celda que contiene la patente buscada.
+    const celda = page.locator('table td', { hasText: pat });
+    await celda.first().waitFor({ state: 'visible', timeout: 25000 }).catch(() => {});
 
-    if (await hayAlguno(page, SEL.busqueda.sinResultados)) {
-      throw new PortalError('no-encontrado', `El portal no encontro la referencia ${nroReferencia}`);
-    }
     if (await hayAlguno(page, SEL.sesionExpirada)) {
       throw new PortalError('sesion', 'La sesion del portal expiro durante la busqueda');
     }
-
-    const cosecha = await cosechar(page);
-    if (!cosecha.pares.length && !cosecha.tablas.length) {
-      throw new PortalError('error', 'La busqueda no devolvio datos legibles (revisar selectores)');
+    if ((await celda.count()) === 0) {
+      throw new PortalError('no-encontrado', `El portal no encontro la patente ${pat}`);
     }
-    return mapear(nroReferencia, cosecha);
+
+    const tabla = await leerResultados(page);
+    if (!tabla) {
+      throw new PortalError('error', 'Se encontro la patente pero no se pudo leer la tabla de resultados');
+    }
+    return { patente: pat, columnas: tabla.headers, polizas: tabla.filas };
   });
 }

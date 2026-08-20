@@ -74,40 +74,77 @@ async function paginaActiva(ctx: BrowserContext): Promise<Page> {
   return abiertas[0] ?? (await ctx.newPage());
 }
 
-/** Loguea en el portal con el usuario de servicio. */
+/**
+ * Rellena un campo sin dejar que Playwright filtre el valor en el mensaje de error.
+ * (fill() incluye el texto ingresado en su TimeoutError; para la clave eso es un leak.)
+ */
+async function rellenarSecreto(page: Page, sel: string, valor: string): Promise<void> {
+  try {
+    const campo = page.locator(sel).first();
+    await campo.waitFor({ state: 'visible', timeout: 15000 });
+    await campo.fill(valor);
+  } catch {
+    throw new PortalError('error', 'No se pudo completar el campo de contraseña del portal (no estaba visible/editable)');
+  }
+}
+
+/** Loguea en el portal (Auth0, dos pasos). */
 async function login(page: Page): Promise<void> {
   const url = env('SANCOR_URL');
   const usuario = env('SANCOR_USER');
   const pass = env('SANCOR_PASS');
 
   await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('networkidle').catch(() => {});
 
-  const selUser = await primero(page, SEL.login.usuario, 10000);
-  if (!selUser) {
-    // Ya estabamos logueados (el portal no mostro form de login).
+  // Quiza ya habia sesion (el portal no nos mando a Auth0).
+  if (await hayAlguno(page, SEL.sesionOk)) return;
+
+  // --- Paso 1: usuario ---
+  const selUser = await primero(page, SEL.login.usuarioInput, 15000);
+  if (selUser) {
+    await page.locator(selUser).first().fill(usuario);
+    const selCont = await primero(page, SEL.login.usuarioSubmit, 8000);
+    if (!selCont) throw new PortalError('error', 'No se encontro el boton "Continuar" del usuario');
+    await Promise.all([
+      page.waitForLoadState('networkidle').catch(() => {}),
+      page.locator(selCont).first().click(),
+    ]);
+  }
+
+  // --- Paso 2: contraseña ---
+  const selPass = await primero(page, SEL.login.passwordInput, 15000);
+  if (!selPass) {
+    // Puede que el paso 1 ya nos haya logueado (sesion recordada / SSO).
     if (await hayAlguno(page, SEL.sesionOk)) return;
-    throw new PortalError('error', 'No se encontro el campo de usuario en el login del portal');
+    if (await hayAlguno(page, SEL.login.error)) {
+      throw new PortalError('sesion', 'El portal rechazo el usuario SANCOR_USER');
+    }
+    throw new PortalError('error', 'No aparecio la pantalla de contraseña del portal (login de 2 pasos)');
   }
-  const selPass = await primero(page, SEL.login.password, 10000);
-  const selSubmit = await primero(page, SEL.login.submit, 10000);
-  if (!selPass || !selSubmit) {
-    throw new PortalError('error', 'No se encontro el campo de clave o el boton de ingreso');
-  }
+  await rellenarSecreto(page, selPass, pass);
 
-  await page.locator(selUser).first().fill(usuario);
-  await page.locator(selPass).first().fill(pass);
+  const selPassSubmit = await primero(page, SEL.login.passwordSubmit, 8000);
+  if (!selPassSubmit) throw new PortalError('error', 'No se encontro el boton "Continuar" de la contraseña');
   await Promise.all([
     page.waitForLoadState('networkidle').catch(() => {}),
-    page.locator(selSubmit).first().click(),
+    page.locator(selPassSubmit).first().click(),
   ]);
+  await page.waitForLoadState('networkidle').catch(() => {});
 
+  // --- Verificacion ---
   if (await hayAlguno(page, SEL.login.error)) {
     throw new PortalError('sesion', 'El portal rechazo las credenciales de SANCOR_USER / SANCOR_PASS');
   }
-  const ok = await primero(page, SEL.sesionOk, 15000);
-  if (!ok) {
-    throw new PortalError('sesion', 'Login enviado pero el portal no mostro la pantalla principal');
-  }
+  const ok = await primero(page, SEL.sesionOk, 20000);
+  if (ok) return;
+
+  // Fallback: si volvimos al dominio del portal y ya no hay campo de clave, estamos dentro.
+  const enPortal = /portalintermediarios/i.test(page.url());
+  const sinPassword = !(await hayAlguno(page, SEL.login.passwordInput));
+  if (enPortal && sinPassword) return;
+
+  throw new PortalError('sesion', 'Login enviado pero el portal no mostro la pantalla principal');
 }
 
 /**

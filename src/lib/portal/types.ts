@@ -1,44 +1,18 @@
-/** Datos que el portal devuelve al buscar por Nro. de referencia. */
-export type DatosPoliza = {
-  nroReferencia: string;
-  empresa: string | null;
-  nroPoliza: string | null;
-  ramo: string | null;
-  vigenciaDesde: string | null;
-  vigenciaHasta: string | null;
-  estado: string | null;
-  asegurado: {
-    nombre: string | null;
-    documento: string | null;
-    cuit: string | null;
-    domicilio: string | null;
-    localidad: string | null;
-    provincia: string | null;
-    telefono: string | null;
-    email: string | null;
-  };
-  /** Bienes/riesgos cubiertos (autos, inmuebles, etc.) */
-  items: ItemPoliza[];
-  /** Todo par etiqueta->valor que se pudo leer, sin mapear. Util para depurar. */
-  crudo: Record<string, string>;
+/** Tabla generica: encabezados del portal + filas, tal cual vienen. */
+export type TablaSimple = {
+  headers: string[];
+  filas: string[][];
 };
 
-export type ItemPoliza = {
-  descripcion: string | null;
-  marca: string | null;
-  modelo: string | null;
-  anio: string | null;
-  patente: string | null;
-  chasis: string | null;
-  motor: string | null;
-  cobertura: string | null;
-  suma: string | null;
-  crudo: Record<string, string>;
+/**
+ * Resultado de buscar por Patente: el portal devuelve todas las polizas donde
+ * aparece ese vehiculo (columnas exactas del portal). El usuario elige cual.
+ */
+export type BusquedaPatente = {
+  patente: string;
+  columnas: string[];
+  polizas: string[][];
 };
-
-export type ResultadoBusqueda =
-  | { ok: true; datos: DatosPoliza }
-  | { ok: false; motivo: 'no-encontrado' | 'sesion' | 'timeout' | 'error'; mensaje: string };
 
 export class PortalError extends Error {
   constructor(

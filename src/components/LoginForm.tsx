@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Logo from './Logo';
 
 export default function LoginForm() {
   const router = useRouter();
@@ -32,37 +33,47 @@ export default function LoginForm() {
   }
 
   return (
-    <form className="tarjeta" onSubmit={enviar}>
-      <h2>Ingresar</h2>
-      <p className="sub">Denuncia de siniestros</p>
-
-      {error && <div className="aviso error">{error}</div>}
-
-      <div className="campo">
-        <label htmlFor="usuario">Usuario</label>
-        <input
-          id="usuario"
-          value={usuario}
-          onChange={(e) => setUsuario(e.target.value)}
-          autoComplete="username"
-          required
-        />
-      </div>
-      <div className="campo">
-        <label htmlFor="password">Contraseña</label>
-        <input
-          id="password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
+    <>
+      <div className="login-marca">
+        <Logo size={46} />
+        <div>
+          <div className="login-titulo">Denuncia de siniestros</div>
+          <div className="login-org">Sancor Seguros · Intermediarios</div>
+        </div>
       </div>
 
-      <button className="primario" disabled={cargando}>
-        {cargando ? 'Ingresando…' : 'Ingresar'}
-      </button>
-    </form>
+      <form className="tarjeta" onSubmit={enviar}>
+        <h2>Ingresar</h2>
+        <p className="sub">Iniciá sesión para cargar una denuncia.</p>
+
+        {error && <div className="aviso error">{error}</div>}
+
+        <div className="campo">
+          <label htmlFor="usuario">Usuario</label>
+          <input
+            id="usuario"
+            value={usuario}
+            onChange={(e) => setUsuario(e.target.value)}
+            autoComplete="username"
+            required
+          />
+        </div>
+        <div className="campo">
+          <label htmlFor="password">Contraseña</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </div>
+
+        <button className="primario" style={{ width: '100%' }} disabled={cargando}>
+          {cargando ? 'Ingresando…' : 'Ingresar'}
+        </button>
+      </form>
+    </>
   );
 }
