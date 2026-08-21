@@ -149,6 +149,45 @@ async function leerResultados(page: Page): Promise<TablaLeida> {
 }
 
 /**
+ * Navega al form, elige "Patente", escribe la patente y busca. Deja la pagina en
+ * la TABLA DE RESULTADOS (con la celda de la patente visible). SOLO LECTURA.
+ * Reutilizado por la busqueda y por la carga (fase 2).
+ */
+export async function posicionarResultadosPatente(page: Page, pat: string): Promise<void> {
+  await irABusqueda(page);
+
+  const selCampo = await elegirBusquedaPor(page, SEL.busqueda.patenteValor, SEL.busqueda.patente);
+  const campo = page.locator(selCampo).first();
+  await campo.click();
+  await campo.fill('');
+  // Tecleo caracter por caracter: la app habilita "Buscar" al escuchar el teclado.
+  await campo.pressSequentially(pat, { delay: 40 });
+
+  const buscar = page.getByRole('button', { name: /^buscar$/i }).last();
+  await buscar.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('button')].some(
+          (b) => /^buscar$/i.test((b.textContent || '').trim()) && !(b as HTMLButtonElement).disabled && b.offsetParent !== null,
+        ),
+      { timeout: 10000 },
+    )
+    .catch(() => {});
+  await buscar.click();
+
+  const celda = page.locator('table td', { hasText: pat });
+  await celda.first().waitFor({ state: 'visible', timeout: 25000 }).catch(() => {});
+
+  if (await hayAlguno(page, SEL.sesionExpirada)) {
+    throw new PortalError('sesion', 'La sesion del portal expiro durante la busqueda');
+  }
+  if ((await celda.count()) === 0) {
+    throw new PortalError('no-encontrado', `El portal no encontro la patente ${pat}`);
+  }
+}
+
+/**
  * Busca por PATENTE. Devuelve todas las polizas donde aparece ese vehiculo
  * (columnas exactas del portal). SOLO LECTURA: no selecciona ni confirma nada.
  * Serializado: solo un scrape a la vez (una sola sesion de portal).
@@ -157,40 +196,7 @@ export function buscarPorPatente(patente: string): Promise<BusquedaPatente> {
   const pat = patente.trim().toUpperCase();
   return enFila(async () => {
     const page = await paginaLogueada();
-    await irABusqueda(page);
-
-    // Elegir "Patente" y escribir la patente.
-    const selCampo = await elegirBusquedaPor(page, SEL.busqueda.patenteValor, SEL.busqueda.patente);
-    const campo = page.locator(selCampo).first();
-    await campo.click();
-    await campo.fill('');
-    // Tecleo caracter por caracter: la app habilita "Buscar" al escuchar el teclado.
-    await campo.pressSequentially(pat, { delay: 40 });
-
-    // El boton "Buscar" real es el visible; getByRole descarta los ocultos.
-    const buscar = page.getByRole('button', { name: /^buscar$/i }).last();
-    await buscar.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    await page
-      .waitForFunction(
-        () =>
-          [...document.querySelectorAll('button')].some(
-            (b) => /^buscar$/i.test((b.textContent || '').trim()) && !(b as HTMLButtonElement).disabled && b.offsetParent !== null,
-          ),
-        { timeout: 10000 },
-      )
-      .catch(() => {});
-    await buscar.click();
-
-    // Exito = aparece una celda que contiene la patente buscada.
-    const celda = page.locator('table td', { hasText: pat });
-    await celda.first().waitFor({ state: 'visible', timeout: 25000 }).catch(() => {});
-
-    if (await hayAlguno(page, SEL.sesionExpirada)) {
-      throw new PortalError('sesion', 'La sesion del portal expiro durante la busqueda');
-    }
-    if ((await celda.count()) === 0) {
-      throw new PortalError('no-encontrado', `El portal no encontro la patente ${pat}`);
-    }
+    await posicionarResultadosPatente(page, pat);
 
     const tabla = await leerResultados(page);
     if (!tabla) {

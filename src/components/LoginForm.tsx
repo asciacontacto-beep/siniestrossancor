@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Logo from './Logo';
 
 export default function LoginForm() {
   const router = useRouter();
@@ -33,19 +32,13 @@ export default function LoginForm() {
   }
 
   return (
-    <>
-      <div className="login-marca">
-        <Logo size={46} />
-        <div>
-          <div className="login-titulo">Denuncia de siniestros</div>
-          <div className="login-org">Sancor Seguros · Intermediarios</div>
-        </div>
+    <div className="login-card">
+      <div className="login-cabecera">
+        <h1 className="login-titulo">Denuncia de siniestros</h1>
+        <p className="login-org">Portal de intermediarios · Sancor Seguros</p>
       </div>
 
-      <form className="tarjeta" onSubmit={enviar}>
-        <h2>Ingresar</h2>
-        <p className="sub">Iniciá sesión para cargar una denuncia.</p>
-
+      <form className="login-cuerpo" onSubmit={enviar}>
         {error && <div className="aviso error">{error}</div>}
 
         <div className="campo">
@@ -55,6 +48,7 @@ export default function LoginForm() {
             value={usuario}
             onChange={(e) => setUsuario(e.target.value)}
             autoComplete="username"
+            placeholder="Tu usuario"
             required
           />
         </div>
@@ -66,14 +60,15 @@ export default function LoginForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
+            placeholder="Tu contraseña"
             required
           />
         </div>
 
-        <button className="primario" style={{ width: '100%' }} disabled={cargando}>
+        <button className="primario" style={{ width: '100%', marginTop: 4 }} disabled={cargando}>
           {cargando ? 'Ingresando…' : 'Ingresar'}
         </button>
       </form>
-    </>
+    </div>
   );
 }

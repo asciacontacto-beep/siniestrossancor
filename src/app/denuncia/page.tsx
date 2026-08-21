@@ -9,7 +9,7 @@ export default async function DenunciaPage() {
 
   return (
     <>
-      <Barra usuario={usuario} />
+      <Barra />
       <div className="contenedor">
         <Wizard />
       </div>

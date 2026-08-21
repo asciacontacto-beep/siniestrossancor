@@ -2,9 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { limpiarBorrador } from '@/lib/borrador';
-import Logo from './Logo';
 
-export default function Barra({ usuario }: { usuario: string }) {
+export default function Barra() {
   const router = useRouter();
 
   async function salir() {
@@ -16,14 +15,10 @@ export default function Barra({ usuario }: { usuario: string }) {
 
   return (
     <div className="barra">
-      <span className="marca">
-        <Logo size={28} />
-        Denuncia de siniestros
-      </span>
-      <span className="usuario">
-        <span>{usuario}</span>
-        <button onClick={salir}>Salir</button>
-      </span>
+      <span className="marca">Denuncia de siniestros</span>
+      <button className="salir" onClick={salir}>
+        Cerrar sesión
+      </button>
     </div>
   );
 }

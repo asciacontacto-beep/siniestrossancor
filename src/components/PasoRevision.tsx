@@ -1,6 +1,8 @@
 'use client';
 
+import { useState } from 'react';
 import type { BusquedaPatente } from '@/lib/portal/types';
+import { columna } from '@/lib/poliza';
 import type { DatosSiniestro } from './PasoSiniestro';
 
 function Fila({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
@@ -42,6 +44,9 @@ export default function PasoRevision({
         .join(' · ')
     : 'El asegurado';
 
+  const [guardando, setGuardando] = useState(false);
+  const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
   function descargar() {
     const contenido = JSON.stringify(
       {
@@ -59,6 +64,31 @@ export default function PasoRevision({
     a.download = `denuncia-${busqueda.patente}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function guardar() {
+    setGuardando(true);
+    setAviso(null);
+    try {
+      const r = await fetch('/api/siniestro/guardar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patente: busqueda.patente,
+          referencia: columna(busqueda, poliza, /referencia/i),
+          certificado: columna(busqueda, poliza, /certificado/i),
+          poliza: { columnas: busqueda.columnas, fila },
+          siniestro,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? 'No se pudo guardar');
+      setAviso({ tipo: 'ok', texto: `Denuncia guardada en el sistema (borrador #${j.id}).` });
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar' });
+    } finally {
+      setGuardando(false);
+    }
   }
 
   return (
@@ -83,9 +113,11 @@ export default function PasoRevision({
       </div>
 
       <div className="aviso info">
-        Esta pantalla <strong>no carga nada en el portal de Sancor</strong>. Podés descargar la
-        denuncia como archivo y cargarla vos a mano cuando quieras.
+        Esta pantalla <strong>no carga nada en el portal de Sancor</strong>. Podés guardarla en el
+        sistema, descargarla como archivo, y (más adelante) enviarla al portal.
       </div>
+
+      {aviso && <div className={`aviso ${aviso.tipo === 'ok' ? 'info' : 'error'}`}>{aviso.texto}</div>}
 
       <div className="acciones">
         <button className="secundario" onClick={onVolver}>
@@ -94,8 +126,11 @@ export default function PasoRevision({
         <button className="secundario" onClick={onEmpezarDeNuevo}>
           Empezar otra
         </button>
-        <button className="primario" onClick={descargar}>
-          Descargar denuncia
+        <button className="secundario" onClick={descargar}>
+          Descargar
+        </button>
+        <button className="primario" onClick={guardar} disabled={guardando}>
+          {guardando ? 'Guardando…' : 'Guardar en el sistema'}
         </button>
       </div>
     </>

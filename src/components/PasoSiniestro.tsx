@@ -4,30 +4,10 @@ import { useState } from 'react';
 import type { BusquedaPatente } from '@/lib/portal/types';
 import { resumenDenuncia } from '@/lib/poliza';
 import { PAISES, ROLES_DENUNCIANTE } from '@/lib/listas';
+import type { DatosSiniestro } from '@/lib/siniestro';
 import IconoSiniestro from './IconoSiniestro';
 
-/**
- * Datos del siniestro. Replica el flujo de denuncia del portal en 3 pantallas:
- *   1. ¿Cuándo ocurrió?      -> fecha, hora
- *   2. ¿Qué siniestro tuvo?  -> tipo (+ subtipo según el tipo)
- *   3. Datos generales       -> dónde ocurrió, denunciante, descripción
- */
-export type DatosSiniestro = {
-  fecha: string;
-  hora: string;
-  tipo: string;
-  subtipo: string;
-  pais: string;
-  localidad: string;
-  calle: string;
-  numero: string;
-  denuncianteDifiere: boolean;
-  rolDenunciante: string;
-  denunciante: string;
-  telDenunciante: string;
-  emailDenunciante: string;
-  descripcion: string;
-};
+export type { DatosSiniestro };
 
 const VACIO: DatosSiniestro = {
   fecha: '',

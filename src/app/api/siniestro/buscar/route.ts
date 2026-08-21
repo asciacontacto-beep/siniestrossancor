@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requerirSesion } from '@/lib/auth';
 import { buscarPorPatente } from '@/lib/portal/scrape';
 import { PortalError } from '@/lib/portal/types';
+import { guardarCachePatente, leerCachePatente, registrarActividad } from '@/lib/repos';
 
 export const runtime = 'nodejs';
 // El scrape puede tardar: sin cache y sin limite corto de ejecucion.
@@ -15,8 +16,9 @@ const Body = z.object({
 });
 
 export async function POST(req: Request) {
+  let sesion;
   try {
-    await requerirSesion();
+    sesion = await requerirSesion();
   } catch (r) {
     return r as Response;
   }
@@ -25,9 +27,19 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Patente invalida' }, { status: 400 });
   }
+  const patente = parsed.data.patente.trim().toUpperCase();
 
   try {
-    const datos = await buscarPorPatente(parsed.data.patente);
+    // Caché: si buscamos la misma patente hace poco, no re-consultamos el portal.
+    const cacheada = leerCachePatente(patente);
+    if (cacheada) {
+      registrarActividad({ usuarioId: sesion.uid, usuario: sesion.usuario, accion: 'buscar_patente', detalle: { patente, cache: true } });
+      return NextResponse.json({ ok: true, datos: cacheada, cache: true });
+    }
+
+    const datos = await buscarPorPatente(patente);
+    guardarCachePatente(patente, datos);
+    registrarActividad({ usuarioId: sesion.uid, usuario: sesion.usuario, accion: 'buscar_patente', detalle: { patente, polizas: datos.polizas.length } });
     return NextResponse.json({ ok: true, datos });
   } catch (e) {
     if (e instanceof PortalError) {

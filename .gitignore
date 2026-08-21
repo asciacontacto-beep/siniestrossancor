@@ -6,3 +6,7 @@ node_modules/
 *.log
 tsconfig.tsbuildinfo
 scripts/out/
+data/
+*.db
+*.db-shm
+*.db-wal

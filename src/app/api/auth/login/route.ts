@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { credencialesValidas, crearSesion } from '@/lib/auth';
+import { crearSesion } from '@/lib/auth';
+import { autenticar, registrarActividad } from '@/lib/repos';
 
 export const runtime = 'nodejs';
 
@@ -13,9 +14,13 @@ export async function POST(req: Request) {
   }
   const { usuario, password } = parsed.data;
 
-  if (!credencialesValidas(usuario, password)) {
+  const u = autenticar(usuario, password);
+  if (!u) {
+    registrarActividad({ usuario, accion: 'login_fallido' });
     return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 });
   }
-  await crearSesion(usuario);
-  return NextResponse.json({ ok: true, usuario });
+
+  await crearSesion(u.usuario, u.id);
+  registrarActividad({ usuarioId: u.id, usuario: u.usuario, accion: 'login' });
+  return NextResponse.json({ ok: true, usuario: u.usuario });
 }
